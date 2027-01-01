@@ -18,6 +18,7 @@ button.on{border-color:#4be3ff;box-shadow:0 0 12px #4be3ff99}
 .sw{height:46px;padding:0}
 .wide{width:100%;margin-top:10px}
 label{display:block;margin:14px 0 4px}
+input[type=text],input[type=number],input[type=time]{box-sizing:border-box;font:inherit;color:inherit;background:#36295f;border:0;border-radius:12px;padding:0 10px}
 input{width:100%;height:34px;accent-color:var(--c)}
 #hue{appearance:none;height:26px;border-radius:13px;background:linear-gradient(90deg,red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
 #hue::-webkit-slider-thumb{appearance:none;width:30px;height:30px;border-radius:50%;background:#fff;border:4px solid #191230}
@@ -25,9 +26,13 @@ input{width:100%;height:34px;accent-color:var(--c)}
 </style>
 </head>
 <body>
-<header><div id="strip"></div><p id="status" role="status">Привіт! Підключи стрічку ♡</p></header>
+<header><div id="strip"></div><p id="status" role="status">Привіт! Підключи стрічку</p></header>
 <button id="connect" class="wide">Підключити стрічку</button>
 <section><div class="grid" style="--n:2"><button id="on">Увімкнути</button><button id="off">Вимкнути</button></div></section>
+<section><h2>Сцени</h2><div class="grid" id="scenes" style="--n:2"></div>
+<label for="name">Назва своєї сцени</label><input type="text" id="name" maxlength="20">
+<button id="keep" class="wide">Зберегти сцену</button>
+<button id="clear" class="wide">Видалити мої сцени</button></section>
 <section><h2>Колір</h2>
 <input type="range" id="hue" max="359" value="330" aria-label="Відтінок">
 <div class="grid" id="swatches" style="--n:6;margin-top:12px"></div>
@@ -135,7 +140,7 @@ function drawSwatches() {
 }
 $('save').onclick = () => {
   mine = [hex, ...mine.filter(c => c !== hex)].slice(0, 6);
-  store.set('mine', mine); drawSwatches(); say('Колір збережено ♡');
+  store.set('mine', mine); drawSwatches(); say('Колір збережено');
 };
 function runEffect() { if (effect !== null) send(3, 3, effect, 11 - $('speed').value); }
 for (let i = 0; i <= 0x15; i++) {
@@ -208,7 +213,41 @@ $('set').onclick = () => {
 };
 $('mins').oninput = () => $('at').value = '';
 $('at').oninput = () => $('mins').value = '';
-drawSwatches(); paint();
+const base = [
+  { n: 'Кіно', hex: '#0030ff', bright: 20 },
+  { n: 'Сон', hex: '#ff6a00', bright: 12, sleep: 30 },
+  { n: 'Гра', hex: '#8a2be2', bright: 100 },
+  { n: 'Вечірка', effect: 0, speed: 9 }
+];
+let own = store.get('scenes', []);
+function play(x) {
+  stopMusic(); clearTimeout(pending);
+  send(2, 1, 1);
+  if (x.effect != null) {
+    effect = x.effect; $('speed').value = x.speed;
+    mark('effects', $('effects').children[effect]); runEffect();
+  } else {
+    hex = x.hex; $('bright').value = x.bright; color();
+  }
+  if (x.sleep) startSleep(x.sleep);
+}
+function drawScenes() {
+  $('scenes').replaceChildren(...[...base, ...own].map(x => {
+    const b = document.createElement('button');
+    b.textContent = x.n;
+    b.onclick = () => { play(x); mark('scenes', b); };
+    return b;
+  }));
+}
+$('keep').onclick = () => {
+  const n = $('name').value.trim();
+  if (!n) return say('Спершу напиши назву сцени.');
+  const x = effect !== null ? { n, effect, speed: +$('speed').value } : { n, hex, bright: +$('bright').value };
+  own = [...own.filter(o => o.n !== n), x];
+  store.set('scenes', own); drawScenes(); $('name').value = ''; say('Сцену збережено.');
+};
+$('clear').onclick = () => { own = []; store.set('scenes', own); drawScenes(); say('Твої сцени видалено.'); };
+drawScenes(); drawSwatches(); paint();
 </script>
 </body>
 </html>
