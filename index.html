@@ -331,7 +331,7 @@ function command(t) {
   say('Не зрозумів: «' + t + '»');
 }
 const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
-let listening = false, active = true, rec;
+let listening = false, rec;
 function voiceOff(msg) {
   listening = false;
   rec?.abort();
@@ -346,15 +346,8 @@ function listen() {
   rec.onresult = e => {
     if (!listening) return;
     const t = e.results[0][0].transcript.toLowerCase().replace(/[.,!?]/g, '');
-    if (t.includes('мікрофон') || t.includes('микрофон')) { active = false; return say('Чекаю на слово «лента».'); }
-    const wake = /(^| )(лент|стрічк)[^ ]*/;
-    if (wake.test(t)) {
-      active = true;
-      const rest = t.replace(wake, '').trim();
-      if (!rest) return say('Слухаю!');
-      say('Почув: ' + rest); return command(rest);
-    }
-    if (active) { say('Почув: ' + t); command(t); }
+    if (t.includes('мікрофон') || t.includes('микрофон')) return voiceOff('Мікрофон вимкнено.');
+    say('Почув: ' + t); command(t);
   };
   rec.onerror = e => {
     if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(e.error))
@@ -367,18 +360,10 @@ $('voice').onclick = () => {
   if (!Speech) return say('Цей браузер не розпізнає голос. Відкрий у Chrome.');
   if (listening) return voiceOff('Мікрофон вимкнено.');
   if (music?.stream) stopMusic();
-  listening = true; active = true;
+  listening = true;
   $('voice').classList.add('on'); $('voice').textContent = 'Слухаю… (натисни, щоб вимкнути)';
   awake(); listen();
 };
-// якщо доступ до мікрофона вже дозволено, чекаємо на «лента» одразу після відкриття
-navigator.permissions?.query({ name: 'microphone' }).then(p => {
-  if (p.state !== 'granted' || !Speech || listening) return;
-  listening = true; active = false;
-  $('voice').classList.add('on'); $('voice').textContent = 'Слухаю… (натисни, щоб вимкнути)';
-  say('Скажи «лента».');
-  awake(); listen();
-}).catch(() => {});
 $('music').addEventListener('click', () => { if (listening) voiceOff(); });
 drawRules(); drawThen(); drawScenes(); drawSwatches(); paint();
 </script>
