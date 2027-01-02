@@ -29,6 +29,7 @@ input{width:100%;height:34px;accent-color:var(--c)}
 <body>
 <header><div id="strip"></div><p id="status" role="status">Привіт! Підключи стрічку</p></header>
 <button id="connect" class="wide">Підключити стрічку</button>
+<button id="voice" class="wide">Сказати команду</button>
 <section><div class="grid" style="--n:2"><button id="on">Увімкнути</button><button id="off">Вимкнути</button></div></section>
 <section><h2>Сцени</h2><div class="grid" id="scenes" style="--n:2"></div>
 <label for="name">Назва своєї сцени</label><input type="text" id="name" maxlength="20">
@@ -301,6 +302,46 @@ setInterval(() => {
 }, 5000);
 document.addEventListener('visibilitychange', awake);
 document.addEventListener('click', awake);
+const colors = { 'червон': '#ff0000', 'зелен': '#00ff00', 'син': '#0000ff', 'біл': '#ffffff', 'помаранч': '#ff8c1a', 'оранж': '#ff8c1a', 'фіолет': '#8a2be2', 'рожев': '#ff4fa3', 'жовт': '#ffff00', 'блакит': '#00ffff', 'голуб': '#00ffff' };
+const words = ['один|одна|перш', 'два|дві|друг', 'три|трет', 'чотири|четвер', "п.ять|п.ятий", 'шість|шост', 'сім|сьом', 'вісім|восьм', "дев.ят", 'десят'];
+const num = t => t.match(/\d+/) ? +t.match(/\d+/)[0] : words.findIndex(w => new RegExp('(^| )(' + w + ')').test(t)) + 1;
+function command(t) {
+  if (/вимк|виключ|выключ/.test(t)) return $('off').click();
+  const n = num(t);
+  if (/ефект|эффект/.test(t)) {
+    const b = $('effects').children[n - 1];
+    return b ? b.click() : say('Скажи номер ефекту від 1 до 22.');
+  }
+  if (/яскрав|яркост/.test(t)) {
+    const v = /макс/.test(t) ? 100 : /мін/.test(t) ? 5 : n;
+    if (!v) return say('Скажи, наприклад, «яскравість 50».');
+    $('bright').value = v; return color();
+  }
+  if (/швидк/.test(t)) {
+    const v = /макс/.test(t) ? 10 : /мін/.test(t) ? 1 : n;
+    if (!v) return say('Скажи швидкість від 1 до 10.');
+    $('speed').value = v; return runEffect();
+  }
+  const key = Object.keys(colors).find(k => new RegExp('(^| )' + k).test(t));
+  if (key) { stopMusic(); send(2, 1, 1); hex = colors[key]; return color(); }
+  const words_ = t.split(' ');
+  const x = [...own, ...base].find(o => (' ' + t + ' ').includes(' ' + o.n.toLowerCase() + ' ')) || (words_.some(w => /^сн[ау]$/.test(w)) && base[1]);
+  if (x) return act({ then: x.n });
+  if (/увімк|ввімк|включ/.test(t)) return $('on').click();
+  say('Не зрозумів: «' + t + '»');
+}
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+$('voice').onclick = () => {
+  if (!Speech) return say('Цей браузер не розпізнає голос. Відкрий у Chrome.');
+  if (music?.stream) stopMusic();
+  const rec = new Speech();
+  rec.lang = 'uk-UA';
+  rec.onresult = e => { const t = e.results[0][0].transcript.toLowerCase().replace(/[.,!?]/g, ''); say('Почув: ' + t); command(t); };
+  rec.onerror = e => say(e.error === 'not-allowed' ? 'Дозволь доступ до мікрофона.' : 'Не розчув, спробуй ще.');
+  rec.onend = () => { $('voice').classList.remove('on'); $('voice').textContent = 'Сказати команду'; };
+  $('voice').classList.add('on'); $('voice').textContent = 'Слухаю…';
+  try { rec.start(); } catch { rec.onend(); }
+};
 drawRules(); drawThen(); drawScenes(); drawSwatches(); paint();
 </script>
 </body>
