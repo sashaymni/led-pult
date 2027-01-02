@@ -273,7 +273,7 @@ function act(r) {
 }
 // не даємо екрану заснути, поки є сценарії за часом
 async function awake() {
-  if (!rules.some(r => r.when === 'time') || document.hidden || (lock && !lock.released)) return;
+  if (!(listening || rules.some(r => r.when === 'time')) || document.hidden || (lock && !lock.released)) return;
   try { lock = await navigator.wakeLock.request('screen'); } catch {}
 }
 function drawRules() {
@@ -331,17 +331,40 @@ function command(t) {
   say('Не зрозумів: «' + t + '»');
 }
 const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+let listening = false, rec;
+function voiceOff(msg) {
+  listening = false;
+  rec?.abort();
+  $('voice').classList.remove('on'); $('voice').textContent = 'Сказати команду';
+  if (msg) say(msg);
+}
+// Android сам зупиняє розпізнавання після паузи чи фрази, тому запускаємо його знову
+function listen() {
+  if (!listening) return;
+  rec = new Speech();
+  rec.lang = 'uk-UA';
+  rec.onresult = e => {
+    if (!listening) return;
+    const t = e.results[0][0].transcript.toLowerCase().replace(/[.,!?]/g, '');
+    if (t.includes('мікрофон') || t.includes('микрофон')) return voiceOff('Мікрофон вимкнено.');
+    say('Почув: ' + t); command(t);
+  };
+  rec.onerror = e => {
+    if (['not-allowed', 'service-not-allowed', 'audio-capture', 'network'].includes(e.error))
+      voiceOff(e.error === 'network' ? 'Для голосу потрібен інтернет.' : 'Немає доступу до мікрофона.');
+  };
+  rec.onend = () => setTimeout(listen, 250);
+  try { rec.start(); } catch { voiceOff('Мікрофон не запустився, натисни ще раз.'); }
+}
 $('voice').onclick = () => {
   if (!Speech) return say('Цей браузер не розпізнає голос. Відкрий у Chrome.');
+  if (listening) return voiceOff('Мікрофон вимкнено.');
   if (music?.stream) stopMusic();
-  const rec = new Speech();
-  rec.lang = 'uk-UA';
-  rec.onresult = e => { const t = e.results[0][0].transcript.toLowerCase().replace(/[.,!?]/g, ''); say('Почув: ' + t); command(t); };
-  rec.onerror = e => say(e.error === 'not-allowed' ? 'Дозволь доступ до мікрофона.' : 'Не розчув, спробуй ще.');
-  rec.onend = () => { $('voice').classList.remove('on'); $('voice').textContent = 'Сказати команду'; };
-  $('voice').classList.add('on'); $('voice').textContent = 'Слухаю…';
-  try { rec.start(); } catch { rec.onend(); }
+  listening = true;
+  $('voice').classList.add('on'); $('voice').textContent = 'Слухаю… (натисни, щоб вимкнути)';
+  awake(); listen();
 };
+$('music').addEventListener('click', () => { if (listening) voiceOff(); });
 drawRules(); drawThen(); drawScenes(); drawSwatches(); paint();
 </script>
 </body>
