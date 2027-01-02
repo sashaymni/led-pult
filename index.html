@@ -371,6 +371,14 @@ $('voice').onclick = () => {
   $('voice').classList.add('on'); $('voice').textContent = 'Слухаю… (натисни, щоб вимкнути)';
   awake(); listen();
 };
+// якщо доступ до мікрофона вже дозволено, чекаємо на «лента» одразу після відкриття
+navigator.permissions?.query({ name: 'microphone' }).then(p => {
+  if (p.state !== 'granted' || !Speech || listening) return;
+  listening = true; active = false;
+  $('voice').classList.add('on'); $('voice').textContent = 'Слухаю… (натисни, щоб вимкнути)';
+  say('Скажи «лента».');
+  awake(); listen();
+}).catch(() => {});
 $('music').addEventListener('click', () => { if (listening) voiceOff(); });
 drawRules(); drawThen(); drawScenes(); drawSwatches(); paint();
 </script>
