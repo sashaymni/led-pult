@@ -19,6 +19,7 @@ button.on{border-color:#4be3ff;box-shadow:0 0 12px #4be3ff99}
 .wide{width:100%;margin-top:10px}
 label{display:block;margin:14px 0 4px}
 input[type=text],input[type=number],input[type=time]{box-sizing:border-box;font:inherit;color:inherit;background:#36295f;border:0;border-radius:12px;padding:0 10px}
+select{width:100%;font:inherit;color:inherit;background:#36295f;border:0;border-radius:12px;padding:10px}
 input{width:100%;height:34px;accent-color:var(--c)}
 #hue{appearance:none;height:26px;border-radius:13px;background:linear-gradient(90deg,red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
 #hue::-webkit-slider-thumb{appearance:none;width:30px;height:30px;border-radius:50%;background:#fff;border:4px solid #191230}
@@ -33,6 +34,13 @@ input{width:100%;height:34px;accent-color:var(--c)}
 <label for="name">Назва своєї сцени</label><input type="text" id="name" maxlength="20">
 <button id="keep" class="wide">Зберегти сцену</button>
 <button id="clear" class="wide">Видалити мої сцени</button></section>
+<section><h2>Сценарії</h2>
+<label for="when">Якщо</label><select id="when"><option value="time">настав час</option><option value="link">підключилась стрічка</option><option value="effect">увімкнено ефект</option></select>
+<select id="rfx" aria-label="Номер ефекту" style="margin-top:8px" hidden></select>
+<input type="time" id="rtime" aria-label="Час сценарію" style="margin-top:8px">
+<label for="then">Тоді</label><select id="then"></select>
+<button id="addrule" class="wide">Додати сценарій</button>
+<div id="rules"></div></section>
 <section><h2>Колір</h2>
 <input type="range" id="hue" max="359" value="330" aria-label="Відтінок">
 <div class="grid" id="swatches" style="--n:6;margin-top:12px"></div>
@@ -58,6 +66,7 @@ const store = {
 };
 let device, ch, queue = Promise.resolve(), pending, music, sleep, effect = null;
 let hex = store.get('hex', '#ff4fa3');
+let rules = store.get('rules', []).filter(r => !r.then.startsWith('sleep:')), first = true, lock;
 let mine = store.get('mine', ['#ff0000','#00ff00','#0000ff','#ffffff','#ff8c1a','#8a2be2']);
 $('bright').value = store.get('bright', 100);
 
@@ -68,6 +77,7 @@ async function link() {
     ch = (await s.getCharacteristics()).find(c => c.uuid === uuid('ee01')) || ch;
   if (!ch) throw new Error('немає ee01, це не BJ_LED');
   say('Підключено: ' + device.name);
+  if (first) { first = false; setTimeout(() => rules.filter(r => r.when === 'link').forEach(act)); }
 }
 $('connect').onclick = async () => {
   if (!navigator.bluetooth) return say('Відкрий сторінку в Chrome.');
@@ -146,7 +156,7 @@ function runEffect() { if (effect !== null) send(3, 3, effect, 11 - $('speed').v
 for (let i = 0; i <= 0x15; i++) {
   const b = document.createElement('button');
   b.textContent = i + 1;
-  b.onclick = () => { stopMusic(); clearTimeout(pending); effect = i; mark('effects', b); runEffect(); };
+  b.onclick = () => { stopMusic(); clearTimeout(pending); effect = i; mark('effects', b); runEffect(); rules.filter(r => r.when === 'effect' && r.n === i).forEach(act); };
   $('effects').append(b);
 }
 $('speed').onchange = runEffect;
@@ -244,10 +254,54 @@ $('keep').onclick = () => {
   if (!n) return say('Спершу напиши назву сцени.');
   const x = effect !== null ? { n, effect, speed: +$('speed').value } : { n, hex, bright: +$('bright').value };
   own = [...own.filter(o => o.n !== n), x];
-  store.set('scenes', own); drawScenes(); $('name').value = ''; say('Сцену збережено.');
+  store.set('scenes', own); drawScenes(); drawThen(); $('name').value = ''; say('Сцену збережено.');
 };
-$('clear').onclick = () => { own = []; store.set('scenes', own); drawScenes(); say('Твої сцени видалено.'); };
-drawScenes(); drawSwatches(); paint();
+$('clear').onclick = () => { own = []; store.set('scenes', own); drawScenes(); drawThen(); say('Твої сцени видалено.'); };
+const extra = { 'speed:10': 'швидкість на максимум', 'speed:1': 'швидкість на мінімум', 'bright:100': 'яскравість 100%', 'bright:50': 'яскравість 50%', 'bright:20': 'яскравість 20%' };
+for (let i = 0; i <= 0x15; i++) $('rfx').add(new Option('Ефект ' + (i + 1), i));
+function drawThen() {
+  $('then').replaceChildren(...[...base, ...own].map(x => new Option('сцена «' + x.n + '»', x.n)), new Option('вимкнути стрічку', ''), ...Object.entries(extra).map(([v, t]) => new Option(t, v)));
+}
+function act(r) {
+  if (!r.then) return $('off').click();
+  const [kind, v] = r.then.split(':');
+  if (kind === 'bright') { $('bright').value = v; return color(); }
+  if (extra[r.then]) { $('speed').value = v; return runEffect(); }
+  const x = [...base, ...own].find(o => o.n === r.then);
+  if (x) { play(x); mark('scenes', [...$('scenes').children].find(b => b.textContent === x.n)); }
+}
+// не даємо екрану заснути, поки є сценарії за часом
+async function awake() {
+  if (!rules.some(r => r.when === 'time') || document.hidden || (lock && !lock.released)) return;
+  try { lock = await navigator.wakeLock.request('screen'); } catch {}
+}
+function drawRules() {
+  $('rules').replaceChildren(...rules.map((r, i) => {
+    const b = document.createElement('button');
+    b.className = 'wide';
+    b.textContent = `${r.when === 'time' ? r.time : r.when === 'effect' ? 'Ефект ' + (r.n + 1) : 'Після підключення'} → ${extra[r.then] || r.then || 'вимкнути'}  ✕`;
+    b.onclick = () => { rules.splice(i, 1); store.set('rules', rules); drawRules(); };
+    return b;
+  }));
+}
+$('when').onchange = () => { $('rtime').hidden = $('when').value !== 'time'; $('rfx').hidden = $('when').value !== 'effect'; };
+$('addrule').onclick = () => {
+  const when = $('when').value, time = $('rtime').value;
+  if (when === 'time' && !time) return say('Вибери час.');
+  if (when === 'effect' && $('then').value.startsWith('bright:')) return say('Яскравість ефектів стрічка не змінює.');
+  rules.push({ when, time, n: +$('rfx').value, then: $('then').value });
+  store.set('rules', rules); drawRules(); awake(); say('Сценарій додано.');
+};
+let lastMinute;
+setInterval(() => {
+  const now = new Date().toTimeString().slice(0, 5);
+  if (now === lastMinute) return;
+  lastMinute = now;
+  if (device) rules.filter(r => r.when === 'time' && r.time === now).forEach(act);
+}, 5000);
+document.addEventListener('visibilitychange', awake);
+document.addEventListener('click', awake);
+drawRules(); drawThen(); drawScenes(); drawSwatches(); paint();
 </script>
 </body>
 </html>
